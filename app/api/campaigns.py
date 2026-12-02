@@ -54,9 +54,11 @@ def get_campaign_or_404(session: Session, campaign_id: str) -> Campaign:
 
 
 def to_out(session: Session, campaign: Campaign) -> CampaignOut:
-    out = CampaignOut.model_validate(campaign, from_attributes=True)
-    out.counts = campaign_counts(session, campaign.id)
-    return out
+    data = CampaignOut.model_validate(
+        {c.name: getattr(campaign, c.name) for c in Campaign.__table__.columns}
+        | {"counts": campaign_counts(session, campaign.id)}
+    )
+    return data
 
 
 def parse_statuses(raw: str) -> list[str]:
