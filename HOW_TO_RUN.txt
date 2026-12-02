@@ -1,0 +1,199 @@
+=====================================================================
+ cert-dispatch  -  HOW TO RUN IT RIGHT AFTER CLONING
+=====================================================================
+
+WHAT WORKS TODAY (be aware before you start)
+  * The whole backend works: upload + validation, sending, pause/resume,
+    retry, crash recovery, live events (SSE), CSV export.
+  * The browser dashboard (frontend) is NOT built yet. Until it is, you
+    drive the app through the built-in API page at  /docs  or with curl.
+  * scripts/run_fake_smtp.py and the sample data do not exist yet either
+    (planned). Section 6 shows a one-line stand-in for the fake SMTP server.
+
+This was tested on Windows 11 + Python 3.13 from a fresh clone.
+
+---------------------------------------------------------------------
+ 0. WHAT YOU NEED
+---------------------------------------------------------------------
+  * Python 3.11 or newer     (check:  python --version)
+  * Git
+  * Nothing else. The database is a local SQLite file (no server to install).
+
+---------------------------------------------------------------------
+ 1. CLONE
+---------------------------------------------------------------------
+  git clone https://github.com/Abdullah-819/cert-dispatch.git
+  cd cert-dispatch
+
+---------------------------------------------------------------------
+ 2. CREATE THE VIRTUAL ENVIRONMENT AND INSTALL
+---------------------------------------------------------------------
+  Windows (PowerShell):
+      python -m venv .venv
+      .venv\Scripts\Activate.ps1
+      python -m pip install -e ".[dev]"
+
+      If activation is blocked by execution policy, run once:
+      Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+      (or skip activating and prefix commands with .venv\Scripts\python -m ...)
+
+  macOS / Linux:
+      python3 -m venv .venv
+      source .venv/bin/activate
+      python -m pip install -e ".[dev]"
+
+---------------------------------------------------------------------
+ 3. CONFIGURE (optional - defaults already work)
+---------------------------------------------------------------------
+  Windows:        copy .env.example .env
+  macOS / Linux:  cp .env.example .env
+
+  Settings you may want to change in .env:
+      MAX_UPLOAD_MB, MAX_RETRIES, DEFAULT_DELAY_SECONDS, ALLOWED_EXTENSIONS
+  Note: HOST and PORT in .env are NOT read by the uvicorn command below.
+  Pass --host / --port on the command line instead.
+
+---------------------------------------------------------------------
+ 4. CREATE THE DATABASE  (do this once, and again after updates)
+---------------------------------------------------------------------
+      python -m alembic upgrade head
+
+  This creates data/cert_dispatch.db. "python -m alembic" is used instead of
+  plain "alembic" because it also works when the launcher .exe is blocked.
+
+---------------------------------------------------------------------
+ 5. START THE APP
+---------------------------------------------------------------------
+      python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+  Then open:
+      http://127.0.0.1:8000/health      -> {"status":"ok"}
+      http://127.0.0.1:8000/docs        -> interactive API page (try endpoints)
+
+  Stop it with Ctrl+C. Logs go to the console and data/app.log.
+
+  SECURITY: there is no login. Keep it on 127.0.0.1. Never expose this port
+  to the internet or a shared network.
+
+---------------------------------------------------------------------
+ 6. TRY A REAL SEND SAFELY (no real mailbox needed)
+---------------------------------------------------------------------
+  Open a SECOND terminal (venv active) and start a local debug mail server:
+
+      python -m aiosmtpd -n -l 127.0.0.1:1025
+
+  It accepts every message and sends nothing anywhere. In this test I
+  confirmed it accepts mail (recipients went to "sent"); I did not see its
+  printed message output, so don't rely on that console for proof.
+
+  Make three small files (any folder), for example:
+
+      recipients.csv:
+          email,certificate,name
+          ayesha@example.com,ayesha.pdf,Ayesha Khan
+          bilal@example.com,bilal.pdf,Bilal
+          not-an-email,x.pdf,Bad Row
+
+      ayesha.pdf and bilal.pdf  (any small PDFs)
+
+  Then, in a third terminal (on Windows use curl.exe, not curl):
+
+  a) Upload + validate (nothing is sent yet):
+      curl.exe -X POST http://127.0.0.1:8000/api/campaigns ^
+        --form-string "name=Test" ^
+        --form-string "subject=Your certificate" ^
+        --form-string "body=Dear {name}, congratulations." ^
+        -F "csv=@recipients.csv" ^
+        -F "certificates=@ayesha.pdf" -F "certificates=@bilal.pdf"
+
+      -> returns {"campaign_id":"<ID>","summary":{"total":3,"ready":2,"invalid":1,...}}
+      (macOS/Linux: replace ^ with \ at line ends)
+      A .zip of certificates also works:  -F "zip=@certs.zip"
+
+  b) Start sending (use the <ID> from step a):
+      curl.exe -X POST http://127.0.0.1:8000/api/campaigns/<ID>/start ^
+        -H "content-type: application/json" ^
+        -d "{\"host\":\"127.0.0.1\",\"port\":1025,\"security\":\"none\",\"from_address\":\"certs@example.org\",\"delay_seconds\":0}"
+
+  c) Watch progress:
+      curl.exe http://127.0.0.1:8000/api/campaigns/<ID>
+      curl.exe -N http://127.0.0.1:8000/api/campaigns/<ID>/events   (live stream, Ctrl+C to stop)
+      curl.exe http://127.0.0.1:8000/api/campaigns/<ID>/recipients?status=sent
+
+  d) Download problem rows (invalid, failed, unknown) as CSV:
+      curl.exe -o issues.csv "http://127.0.0.1:8000/api/campaigns/<ID>/export?status=invalid,failed,unknown"
+
+  Other controls:
+      POST /api/campaigns/<ID>/pause
+      POST /api/campaigns/<ID>/resume            (send SMTP settings again)
+      POST /api/campaigns/<ID>/retry?statuses=failed
+      POST /api/campaigns/<ID>/test-smtp         (checks login, sends nothing)
+
+  The same calls can be made by clicking "Try it out" on http://127.0.0.1:8000/docs.
+
+---------------------------------------------------------------------
+ 7. USING A REAL SMTP ACCOUNT (Gmail / Outlook)
+---------------------------------------------------------------------
+  * Use port 587 with "security":"starttls", or port 465 with "ssl".
+  * Gmail needs an APP PASSWORD (2-step verification on), not your normal
+    password. Daily sending limits apply.
+  * Keep delay_seconds at 1 or more.
+  * Passwords are sent with the Start request, held in memory only, and
+    never written to the database, disk or logs.
+  * TLS modes and real providers have NOT been tested yet - start with a
+    small batch of addresses you own.
+  * "sent" means the SMTP server ACCEPTED the message. It is not a promise
+    of inbox delivery.
+
+---------------------------------------------------------------------
+ 8. RUN THE TESTS
+---------------------------------------------------------------------
+      python -m pytest
+      python -m ruff check .
+
+  Expect about 126 tests to pass (about 20 seconds). They use a throw-away
+  fake SMTP server and temporary databases; your data/ folder is untouched.
+
+---------------------------------------------------------------------
+ 9. IF A CAMPAIGN WAS INTERRUPTED (crash, closed window, power cut)
+---------------------------------------------------------------------
+  Just start the app again. On startup it automatically:
+      * turns any recipient that was mid-send into  "unknown"
+        ("interrupted during send; verify manually")
+      * turns any "running" campaign into "paused"
+  Pending recipients continue when you call resume. "unknown" recipients are
+  NEVER re-sent automatically, because the message may already have been
+  delivered. Check your mail account's Sent folder, then retry them on
+  purpose with:  POST /api/campaigns/<ID>/retry?statuses=unknown
+
+---------------------------------------------------------------------
+ 10. RESET EVERYTHING (start from a clean slate)
+---------------------------------------------------------------------
+  Stop the app, then delete the data/ and uploads/ folders and run
+  step 4 again (python -m alembic upgrade head).
+
+---------------------------------------------------------------------
+ 11. COMMON PROBLEMS
+---------------------------------------------------------------------
+  "alembic ... Permission denied" or exe blocked
+      -> use  python -m alembic upgrade head
+
+  "Address already in use" / port busy
+      -> choose another port:  --port 8001
+
+  409 "campaign is already running" / "cannot start a campaign that is done"
+      -> a campaign can only be started once (from draft). Use resume after
+         a pause or stop, or create a new campaign.
+
+  Campaign shows "stopped_error" with "authentication failed"
+      -> wrong username/password (Gmail: use an app password). Fix it and
+         call resume with the correct settings; nothing was sent.
+
+  Upload rejected (400/413)
+      -> check the CSV has columns "email" and "certificate", is UTF-8, and
+         that files are under the size limits in .env.
+
+  ModuleNotFoundError
+      -> the virtual environment is not active, or step 2 was skipped.
+
+=====================================================================
