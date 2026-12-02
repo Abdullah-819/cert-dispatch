@@ -5,8 +5,10 @@
 WHAT WORKS TODAY (be aware before you start)
   * The whole backend works: upload + validation, sending, pause/resume,
     retry, crash recovery, live events (SSE), CSV export.
-  * The browser dashboard (frontend) is NOT built yet. Until it is, you
-    drive the app through the built-in API page at  /docs  or with curl.
+  * The browser UI is built: open http://127.0.0.1:8000 (upload, SMTP form,
+    live dashboard, history). It has not been exercised in a real browser
+    yet; if something looks off, press F12 and check the Console. The API
+    page at /docs and curl still work as before.
   * scripts/run_fake_smtp.py and the sample data do not exist yet either
     (planned). Section 6 shows a one-line stand-in for the fake SMTP server.
 
