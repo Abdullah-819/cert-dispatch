@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 QUEUE_SIZE = 2000
 
 
-@dataclass
+@dataclass(eq=False)  # identity semantics: instances live in a set
 class Subscription:
     campaign_id: str
     queue: "queue.Queue[tuple[str, dict[str, Any]]]" = field(
