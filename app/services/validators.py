@@ -40,6 +40,14 @@ def safe_basename(name: str) -> str | None:
     return base
 
 
+def neutralize_csv_cell(value: object) -> str:
+    """Prefix cells that spreadsheets would treat as formulas (CSV injection)."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
 def extension_of(filename: str) -> str:
     return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
