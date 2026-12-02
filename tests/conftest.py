@@ -13,6 +13,8 @@ def settings(tmp_path) -> Settings:
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
         upload_dir=str(tmp_path / "uploads"),
         log_dir=str(tmp_path / "logs"),
+        retry_backoff_base_seconds=0.01,
+        retry_jitter_seconds=0.0,
         _env_file=None,
     )
 
@@ -32,7 +34,7 @@ def session_factory(engine):
 
 @pytest.fixture
 def client(settings, session_factory):
-    app = create_app()
+    app = create_app(session_factory)
 
     def _session():
         with session_factory() as s:
