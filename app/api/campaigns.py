@@ -16,7 +16,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.enums import RecipientStatus
 from app.models import Campaign, Recipient
-from app.schemas import CampaignCreated, CampaignOut, Counts, ValidationSummary
+from app.schemas import CampaignCreated, CampaignOut, Counts, SmtpSettings, ValidationSummary
 from app.services.certificates import (
     CertificateError,
     match_certificates,
@@ -24,6 +24,7 @@ from app.services.certificates import (
     save_uploads,
 )
 from app.services.csv_parser import CsvError, parse_csv
+from app.services.mailer import test_connection
 from app.services.validators import check_header_safe, neutralize_csv_cell
 
 log = logging.getLogger(__name__)
@@ -183,6 +184,19 @@ def list_campaigns(session: Session = Depends(get_session)) -> list[CampaignOut]
 @router.get("/{campaign_id}", response_model=CampaignOut)
 def get_campaign(campaign_id: str, session: Session = Depends(get_session)) -> CampaignOut:
     return to_out(session, get_campaign_or_404(session, campaign_id))
+
+
+@router.post("/{campaign_id}/test-smtp")
+def test_smtp(
+    campaign_id: str,
+    smtp: SmtpSettings,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Connect, authenticate and quit. Nothing is sent and nothing is stored."""
+    get_campaign_or_404(session, campaign_id)
+    ok, error = test_connection(smtp, settings.smtp_timeout_seconds)
+    return {"ok": ok, "error": error}
 
 
 @router.get("/{campaign_id}/export")
