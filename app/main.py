@@ -1,20 +1,36 @@
 """FastAPI app factory."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import campaigns, recipients
 from app.config import get_settings
+from app.db import SessionLocal
 from app.logging_config import setup_logging
+from app.services.sender import WorkerRegistry, recover_interrupted
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app() -> FastAPI:
+def create_app(session_factory: sessionmaker[Session] | None = None) -> FastAPI:
     setup_logging(get_settings())
-    app = FastAPI(title="cert-dispatch", version="0.1.0")
+    factory = session_factory or SessionLocal
+    registry = WorkerRegistry()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        recover_interrupted(factory)  # `sending` -> `unknown`, `running` -> `paused`
+        yield
+        registry.shutdown()  # pause workers after their current send
+
+    app = FastAPI(title="cert-dispatch", version="0.1.0", lifespan=lifespan)
+    app.state.session_factory = factory
+    app.state.registry = registry
 
     api = APIRouter(prefix="/api")
     api.include_router(campaigns.router)

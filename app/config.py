@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     max_retries: int = 3
     default_delay_seconds: float = 1.0
     smtp_timeout_seconds: int = 30
+    retry_backoff_base_seconds: float = 2.0  # waits 2s, 4s, 8s...
+    retry_jitter_seconds: float = 0.5
     allowed_extensions: Annotated[list[str], NoDecode] = ["pdf", "png", "jpg", "jpeg"]
     host: str = "127.0.0.1"
     port: int = 8000
