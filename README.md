@@ -67,6 +67,8 @@ You give it a recipients CSV, the certificate files (individually or as a `.zip`
 
 ## Project structure
 
+![Architecture](docs/architecture.png)
+
 ```
 cert-dispatch/
 ├── README.md, LICENSE, pyproject.toml, .env.example, .gitignore
