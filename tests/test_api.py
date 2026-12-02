@@ -197,3 +197,168 @@ def test_test_smtp_validates_input(client, fake_smtp):
         client.post("/api/campaigns/missing/test-smtp", json=smtp_body(fake_smtp)).status_code
         == 404
     )
+
+
+# ------------------------------------------------------------ start / pause / resume / retry
+
+
+def wait_state(client, cid, wanted, timeout=20):
+    from tests.helpers import wait_for
+
+    ok = wait_for(lambda: client.get(f"/api/campaigns/{cid}").json()["state"] in wanted, timeout)
+    return ok, client.get(f"/api/campaigns/{cid}").json()
+
+
+def certs(n):
+    return [
+        ("certificates", (f"u{i}.pdf", f"%PDF {i}".encode(), "application/pdf")) for i in range(n)
+    ]
+
+
+def many_csv(n):
+    return "email,certificate,name\n" + "".join(
+        f"u{i}@example.com,u{i}.pdf,U{i}\n" for i in range(n)
+    )
+
+
+def test_full_flow_upload_validate_start_done(client, fake_smtp):
+    from tests.helpers import assert_at_most_once
+
+    n = 12
+    r = create(client, csv_text=many_csv(n), files=certs(n))
+    cid, summary = r.json()["campaign_id"], r.json()["summary"]
+    assert summary["ready"] == n and summary["invalid"] == 0
+    assert fake_smtp.received == []  # validation sends nothing
+
+    started = client.post(f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp, delay_seconds=0))
+    assert started.status_code == 200 and started.json()["state"] in ("running", "done")
+    ok, c = wait_state(client, cid, {"done"})
+    assert ok, c
+    assert c["counts"]["sent"] == n and c["counts"]["pending"] == 0
+    assert len(fake_smtp.received) == n
+    assert_at_most_once(fake_smtp)
+    sent = client.get(f"/api/campaigns/{cid}/recipients", params={"status": "sent"}).json()
+    assert sent["total"] == n and all(i["smtp_code"] == 250 for i in sent["items"])
+
+
+def test_start_errors(client, fake_smtp):
+    cid = create(client, csv_text=many_csv(2), files=certs(2)).json()["campaign_id"]
+    assert client.post("/api/campaigns/nope/start", json=smtp_body(fake_smtp)).status_code == 404
+    bad = smtp_body(fake_smtp)
+    bad.pop("host")
+    assert client.post(f"/api/campaigns/{cid}/start", json=bad).status_code == 422
+    assert (
+        client.post(
+            f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp, delay_seconds=0)
+        ).status_code
+        == 200
+    )
+    ok, _ = wait_state(client, cid, {"done"})
+    assert ok
+    # done campaigns cannot be started or resumed
+    assert client.post(f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp)).status_code == 409
+    assert client.post(f"/api/campaigns/{cid}/resume", json=smtp_body(fake_smtp)).status_code == 409
+
+
+def test_cannot_start_with_nothing_ready(client, fake_smtp):
+    cid = create(client, csv_text="email,certificate\nbad,x.pdf\n", files=[]).json()["campaign_id"]
+    r = client.post(f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp))
+    assert r.status_code == 409 and "no pending" in r.json()["detail"]
+
+
+def test_double_start_is_rejected(client, fake_smtp):
+    n = 6
+    cid = create(client, csv_text=many_csv(n), files=certs(n)).json()["campaign_id"]
+    body = smtp_body(fake_smtp, delay_seconds=0.3)
+    assert client.post(f"/api/campaigns/{cid}/start", json=body).status_code == 200
+    again = client.post(f"/api/campaigns/{cid}/start", json=body)
+    assert again.status_code == 409
+    assert client.post(f"/api/campaigns/{cid}/resume", json=body).status_code == 409
+    client.post(f"/api/campaigns/{cid}/pause")
+    wait_state(client, cid, {"paused", "done"})
+
+
+def test_pause_then_resume_via_api(client, fake_smtp):
+    from tests.helpers import assert_at_most_once, wait_for
+
+    n = 8
+    cid = create(client, csv_text=many_csv(n), files=certs(n)).json()["campaign_id"]
+    client.post(f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp, delay_seconds=0.2))
+    assert wait_for(lambda: len(fake_smtp.received) >= 2)
+    assert client.post(f"/api/campaigns/{cid}/pause").status_code == 200
+    ok, c = wait_state(client, cid, {"paused"})
+    assert ok and 0 < c["counts"]["pending"] < n
+    assert client.post(f"/api/campaigns/{cid}/pause").status_code == 409  # not running any more
+
+    assert (
+        client.post(
+            f"/api/campaigns/{cid}/resume", json=smtp_body(fake_smtp, delay_seconds=0)
+        ).status_code
+        == 200
+    )
+    ok, c = wait_state(client, cid, {"done"})
+    assert ok and c["counts"]["sent"] == n
+    assert_at_most_once(fake_smtp)
+
+
+def test_auth_failure_then_resume_with_correct_password(client, fake_smtp):
+    cid = create(client, csv_text=many_csv(3), files=certs(3)).json()["campaign_id"]
+    client.post(
+        f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp, password="wrong", delay_seconds=0)
+    )
+    ok, c = wait_state(client, cid, {"stopped_error"})
+    assert ok and "authentication failed" in c["last_error"] and c["counts"]["pending"] == 3
+    assert "wrong" not in c["last_error"]
+    assert (
+        client.post(
+            f"/api/campaigns/{cid}/resume", json=smtp_body(fake_smtp, delay_seconds=0)
+        ).status_code
+        == 200
+    )
+    ok, c = wait_state(client, cid, {"done"})
+    assert ok and c["counts"]["sent"] == 3 and c["last_error"] is None
+
+
+def test_retry_only_touches_failed_unless_unknown_requested(client, fake_smtp):
+    from tests.helpers import assert_at_most_once
+
+    n = 5
+    fake_smtp.reject_rcpt = {"u1@example.com"}
+    fake_smtp.drop_on = {"u2@example.com"}
+    cid = create(client, csv_text=many_csv(n), files=certs(n)).json()["campaign_id"]
+    client.post(f"/api/campaigns/{cid}/start", json=smtp_body(fake_smtp, delay_seconds=0))
+    ok, c = wait_state(client, cid, {"done"})
+    assert (
+        ok
+        and c["counts"]["failed"] == 1
+        and c["counts"]["unknown"] == 1
+        and c["counts"]["sent"] == 3
+    )
+
+    # default: only failed rows are requeued, unknown stays untouched
+    fake_smtp.reject_rcpt = set()
+    r = client.post(f"/api/campaigns/{cid}/retry").json()
+    assert r == {"requeued": 1, "state": "paused"}
+    c = client.get(f"/api/campaigns/{cid}").json()
+    assert c["counts"]["unknown"] == 1 and c["counts"]["pending"] == 1 and c["counts"]["sent"] == 3
+
+    client.post(f"/api/campaigns/{cid}/resume", json=smtp_body(fake_smtp, delay_seconds=0))
+    ok, c = wait_state(client, cid, {"done"})
+    assert ok and c["counts"]["sent"] == 4 and c["counts"]["unknown"] == 1
+    assert fake_smtp.deliveries("u2@example.com") == 1  # unknown one never re-sent
+    assert_at_most_once(fake_smtp)
+
+    # only when explicitly included does unknown go back to pending
+    assert (
+        client.post(f"/api/campaigns/{cid}/retry", params={"statuses": "unknown"}).json()[
+            "requeued"
+        ]
+        == 1
+    )
+    assert (
+        client.post(f"/api/campaigns/{cid}/retry", params={"statuses": "sent"}).status_code == 400
+    )
+    assert (
+        client.post(f"/api/campaigns/{cid}/retry", params={"statuses": "bogus"}).status_code == 400
+    )
+    assert client.post("/api/campaigns/nope/retry").status_code == 404
