@@ -156,7 +156,10 @@ class CampaignWorker(threading.Thread):
                 self._mailer.connect()
                 return True
             except ConnectFailure as exc:
-                if exc.outcome is Outcome.FATAL or attempt >= self._settings.max_retries:
+                if exc.outcome is Outcome.FATAL:  # e.g. wrong password: say so plainly
+                    self._finish(CampaignState.STOPPED_ERROR, exc.detail)
+                    return False
+                if attempt >= self._settings.max_retries:
                     self._finish(CampaignState.STOPPED_ERROR, f"could not connect: {exc.detail}")
                     return False
                 log.warning("connect attempt %d failed: %s", attempt + 1, exc.detail)

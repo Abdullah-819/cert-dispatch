@@ -130,10 +130,14 @@ def classify_exception(exc: BaseException, data_started: bool) -> SendResult:
     """Map an exception raised while sending to an Outcome. Order matters: smtplib's
     exceptions all derive from OSError, so the specific ones are tested first."""
     if isinstance(exc, smtplib.SMTPSenderRefused):
-        return SendResult(Outcome.FATAL, exc.smtp_code, f"sender refused: {_text(exc.smtp_error)}")
+        return SendResult(
+            Outcome.FATAL, exc.smtp_code, f"sender refused: {exc.smtp_code} {_text(exc.smtp_error)}"
+        )
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return SendResult(
-            Outcome.FATAL, exc.smtp_code, f"authentication failed: {_text(exc.smtp_error)}"
+            Outcome.FATAL,
+            exc.smtp_code,
+            f"authentication failed: {exc.smtp_code} {_text(exc.smtp_error)}",
         )
     if isinstance(exc, smtplib.SMTPNotSupportedError):
         return SendResult(Outcome.FATAL, None, f"server does not support: {exc}")
