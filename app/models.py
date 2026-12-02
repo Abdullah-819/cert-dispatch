@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -36,7 +36,15 @@ class Campaign(Base):
 class Recipient(Base):
     __tablename__ = "recipients"
     __table_args__ = (
-        UniqueConstraint("campaign_id", "email", name="uq_recipient_campaign_email"),
+        # One live row per email; rows marked invalid (e.g. duplicates) may repeat an email.
+        Index(
+            "uq_recipient_campaign_email",
+            "campaign_id",
+            "email",
+            unique=True,
+            sqlite_where=text("status != 'invalid'"),
+            postgresql_where=text("status != 'invalid'"),
+        ),
         Index("ix_recipient_campaign_status", "campaign_id", "status"),
     )
 
