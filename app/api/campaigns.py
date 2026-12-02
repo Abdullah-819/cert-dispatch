@@ -7,15 +7,15 @@ import re
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.enums import RecipientStatus
-from app.models import Campaign, Recipient
+from app.enums import CampaignState, RecipientStatus
+from app.models import Campaign, Recipient, utcnow
 from app.schemas import CampaignCreated, CampaignOut, Counts, SmtpSettings, ValidationSummary
 from app.services.certificates import (
     CertificateError,
@@ -25,6 +25,7 @@ from app.services.certificates import (
 )
 from app.services.csv_parser import CsvError, parse_csv
 from app.services.mailer import test_connection
+from app.services.sender import CampaignWorker, WorkerAlreadyRunning, WorkerRegistry
 from app.services.validators import check_header_safe, neutralize_csv_cell
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,14 @@ def campaign_counts(session: Session, campaign_id: str) -> Counts:
         setattr(counts, status, n)
     counts.total = sum(n for _, n in rows)
     return counts
+
+
+def get_registry(request: Request) -> WorkerRegistry:
+    return request.app.state.registry
+
+
+def get_session_factory(request: Request) -> sessionmaker[Session]:
+    return request.app.state.session_factory
 
 
 def get_campaign_or_404(session: Session, campaign_id: str) -> Campaign:
@@ -197,6 +206,138 @@ def test_smtp(
     get_campaign_or_404(session, campaign_id)
     ok, error = test_connection(smtp, settings.smtp_timeout_seconds)
     return {"ok": ok, "error": error}
+
+
+def _launch(
+    action: str,
+    allowed: set[str],
+    campaign_id: str,
+    smtp: SmtpSettings,
+    session: Session,
+    settings: Settings,
+    registry: WorkerRegistry,
+    session_factory: sessionmaker[Session],
+) -> CampaignOut:
+    with registry.lock:  # state check + worker start must be atomic (double-start guard)
+        campaign = get_campaign_or_404(session, campaign_id)
+        if registry.is_running(campaign_id):
+            raise HTTPException(409, "campaign is already running")
+        stale_running = campaign.state == CampaignState.RUNNING.value  # worker died abnormally
+        if campaign.state not in allowed and not (stale_running and action == "resume"):
+            raise HTTPException(409, f"cannot {action} a campaign that is {campaign.state}")
+        pending = session.scalar(
+            select(func.count())
+            .select_from(Recipient)
+            .where(
+                Recipient.campaign_id == campaign_id,
+                Recipient.status == RecipientStatus.PENDING.value,
+            )
+        )
+        if not pending:
+            raise HTTPException(409, "no pending recipients to send to")
+        if smtp.delay_seconds is not None:
+            campaign.delay_seconds = smtp.delay_seconds
+        campaign.state = CampaignState.RUNNING.value
+        campaign.last_error = None
+        campaign.started_at = campaign.started_at or utcnow()
+        session.commit()
+        worker = CampaignWorker(
+            campaign_id,
+            smtp,
+            session_factory,
+            settings,
+            publish=registry.publish,
+            on_exit=registry.forget,
+        )
+        try:
+            registry.start(worker)
+        except WorkerAlreadyRunning:
+            raise HTTPException(409, "campaign is already running") from None
+    session.refresh(campaign)
+    return to_out(session, campaign)
+
+
+@router.post("/{campaign_id}/start", response_model=CampaignOut)
+def start_campaign(
+    campaign_id: str,
+    smtp: SmtpSettings,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    registry: WorkerRegistry = Depends(get_registry),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> CampaignOut:
+    allowed = {CampaignState.DRAFT.value}
+    return _launch(
+        "start", allowed, campaign_id, smtp, session, settings, registry, session_factory
+    )
+
+
+@router.post("/{campaign_id}/resume", response_model=CampaignOut)
+def resume_campaign(
+    campaign_id: str,
+    smtp: SmtpSettings,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    registry: WorkerRegistry = Depends(get_registry),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> CampaignOut:
+    allowed = {CampaignState.PAUSED.value, CampaignState.STOPPED_ERROR.value}
+    return _launch(
+        "resume", allowed, campaign_id, smtp, session, settings, registry, session_factory
+    )
+
+
+@router.post("/{campaign_id}/pause", response_model=CampaignOut)
+def pause_campaign(
+    campaign_id: str,
+    session: Session = Depends(get_session),
+    registry: WorkerRegistry = Depends(get_registry),
+) -> CampaignOut:
+    """Pause after the send in progress finishes. The state flips to `paused` once it has."""
+    with registry.lock:
+        campaign = get_campaign_or_404(session, campaign_id)
+        worker = registry.get(campaign_id)
+        if worker is not None:
+            worker.request_pause()
+        elif campaign.state == CampaignState.RUNNING.value:  # stale state, no live worker
+            campaign.state = CampaignState.PAUSED.value
+            session.commit()
+        else:
+            raise HTTPException(409, f"cannot pause a campaign that is {campaign.state}")
+    session.refresh(campaign)
+    return to_out(session, campaign)
+
+
+@router.post("/{campaign_id}/retry")
+def retry_recipients(
+    campaign_id: str,
+    statuses: str = Query(default="failed"),
+    session: Session = Depends(get_session),
+    registry: WorkerRegistry = Depends(get_registry),
+) -> dict[str, object]:
+    """Move failed (and, only if asked, unknown) recipients back to pending."""
+    chosen = parse_statuses(statuses)
+    if not set(chosen) <= {RecipientStatus.FAILED.value, RecipientStatus.UNKNOWN.value}:
+        raise HTTPException(400, "only 'failed' and 'unknown' recipients can be retried")
+    with registry.lock:
+        campaign = get_campaign_or_404(session, campaign_id)
+        requeued = session.execute(
+            update(Recipient)
+            .where(Recipient.campaign_id == campaign_id, Recipient.status.in_(chosen))
+            .values(
+                status=RecipientStatus.PENDING.value,
+                attempts=0,
+                error=None,
+                smtp_code=None,
+                updated_at=utcnow(),
+            )
+        ).rowcount
+        if requeued and campaign.state == CampaignState.DONE.value:
+            campaign.state = CampaignState.PAUSED.value  # so Resume is available
+        session.commit()
+        session.refresh(campaign)
+        state = campaign.state
+    return {"requeued": requeued, "state": state}
 
 
 @router.get("/{campaign_id}/export")
