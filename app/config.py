@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///data/cert_dispatch.db"
     upload_dir: str = "uploads"
     max_upload_mb: int = 100
+    max_certificate_mb: int = 25
     max_retries: int = 3
     default_delay_seconds: float = 1.0
     smtp_timeout_seconds: int = 30
