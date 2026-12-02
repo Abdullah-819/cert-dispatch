@@ -16,7 +16,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.enums import CampaignState, RecipientStatus
 from app.models import Campaign, Recipient, utcnow
-from app.schemas import CampaignCreated, CampaignOut, Counts, SmtpSettings, ValidationSummary
+from app.schemas import CampaignCreated, CampaignOut, SmtpSettings, ValidationSummary
 from app.services.certificates import (
     CertificateError,
     match_certificates,
@@ -26,6 +26,7 @@ from app.services.certificates import (
 from app.services.csv_parser import CsvError, parse_csv
 from app.services.mailer import test_connection
 from app.services.sender import CampaignWorker, WorkerAlreadyRunning, WorkerRegistry
+from app.services.stats import campaign_counts
 from app.services.validators import check_header_safe, neutralize_csv_cell
 
 log = logging.getLogger(__name__)
@@ -33,19 +34,6 @@ router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 EXPORT_COLUMNS = ["row_number", "email", "name", "certificate", "status", "smtp_code", "error"]
 DEFAULT_EXPORT_STATUSES = "failed,invalid,unknown"
-
-
-def campaign_counts(session: Session, campaign_id: str) -> Counts:
-    rows = session.execute(
-        select(Recipient.status, func.count())
-        .where(Recipient.campaign_id == campaign_id)
-        .group_by(Recipient.status)
-    ).all()
-    counts = Counts()
-    for status, n in rows:
-        setattr(counts, status, n)
-    counts.total = sum(n for _, n in rows)
-    return counts
 
 
 def get_registry(request: Request) -> WorkerRegistry:
