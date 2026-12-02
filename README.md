@@ -4,7 +4,7 @@ A local tool for emailing personalised certificates (one PDF or image per person
 
 You give it a recipients CSV, the certificate files (individually or as a `.zip`), and an email subject and body. It validates everything **before** sending, sends one email per recipient with the correct attachment, and shows progress live, filterable by **Sent / Failed / Pending / Invalid / Unknown**.
 
-> **Status:** planning. This README describes the intended design. Nothing is implemented yet.
+> **Status:** backend, database, browser UI and tests are implemented (126 tests passing). Not yet done: sample data, `scripts/run_fake_smtp.py`, an end-to-end 200-recipient run, and real-provider/TLS verification. See [HOW_TO_RUN.txt](HOW_TO_RUN.txt) to start it.
 
 ---
 
