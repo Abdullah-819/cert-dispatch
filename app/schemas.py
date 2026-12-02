@@ -1,8 +1,39 @@
 """Pydantic request/response models."""
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+
+from app.services.validators import normalize_email
+
+
+class SmtpSettings(BaseModel):
+    """SMTP details sent with Start/Resume/Test. Held in memory only, never persisted."""
+
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(ge=1, le=65535)
+    security: Literal["ssl", "starttls", "none"] = "starttls"
+    username: str = Field(default="", max_length=320)
+    password: SecretStr = SecretStr("")
+    from_address: str
+    from_name: str = Field(default="", max_length=200)
+    delay_seconds: float | None = Field(default=None, ge=0, le=3600)
+
+    @field_validator("host", "username", "from_name")
+    @classmethod
+    def _no_line_breaks(cls, v: str) -> str:
+        if "\r" in v or "\n" in v:
+            raise ValueError("must not contain line breaks")
+        return v.strip()
+
+    @field_validator("from_address")
+    @classmethod
+    def _valid_from(cls, v: str) -> str:
+        email, err = normalize_email(v)
+        if err or email is None:
+            raise ValueError(err or "invalid email")
+        return email
 
 
 class Counts(BaseModel):
