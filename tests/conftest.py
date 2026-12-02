@@ -42,3 +42,29 @@ def client(settings, session_factory):
     app.dependency_overrides[get_settings] = lambda: settings
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def fake_smtp():
+    """Start a fake SMTP server; configure behaviour via attributes before sending."""
+    from tests.fake_smtp import start_fake_smtp
+
+    fake, controller = start_fake_smtp()
+    yield fake
+    controller.stop()
+
+
+@pytest.fixture
+def smtp_settings(fake_smtp):
+    from app.schemas import SmtpSettings
+    from tests.fake_smtp import PASSWORD, USER
+
+    return SmtpSettings(
+        host=fake_smtp.host,
+        port=fake_smtp.port,
+        security="none",
+        username=USER,
+        password=PASSWORD,
+        from_address="certs@example.org",
+        from_name="Cert Team",
+    )

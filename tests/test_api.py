@@ -163,3 +163,37 @@ def test_export_neutralises_formulas(client):
     assert any(x["name"] == "'-1+1" for x in rows)
     assert all(not x["name"].startswith(("=", "-", "+", "@")) for x in rows)
     assert any(x["certificate"] == "'@cmd.pdf" for x in rows)
+
+
+def smtp_body(fake_smtp, **over):
+    from tests.fake_smtp import PASSWORD, USER
+
+    return {
+        "host": fake_smtp.host,
+        "port": fake_smtp.port,
+        "security": "none",
+        "username": USER,
+        "password": PASSWORD,
+        "from_address": "certs@example.org",
+    } | over
+
+
+def test_test_smtp_endpoint(client, fake_smtp):
+    cid = create(client).json()["campaign_id"]
+    url = f"/api/campaigns/{cid}/test-smtp"
+    assert client.post(url, json=smtp_body(fake_smtp)).json() == {"ok": True, "error": None}
+    assert fake_smtp.received == []
+    bad = client.post(url, json=smtp_body(fake_smtp, password="nope")).json()
+    assert bad["ok"] is False and "authentication failed" in bad["error"]
+    assert "nope" not in bad["error"]
+
+
+def test_test_smtp_validates_input(client, fake_smtp):
+    cid = create(client).json()["campaign_id"]
+    url = f"/api/campaigns/{cid}/test-smtp"
+    assert client.post(url, json=smtp_body(fake_smtp, from_address="nope")).status_code == 422
+    assert client.post(url, json=smtp_body(fake_smtp, port=0)).status_code == 422
+    assert (
+        client.post("/api/campaigns/missing/test-smtp", json=smtp_body(fake_smtp)).status_code
+        == 404
+    )
