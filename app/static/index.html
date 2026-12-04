@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cert-dispatch</title>
+  <script>
+    (function () { /* apply saved theme before paint to avoid a flash; theme choice is the only thing stored */
+      var t = null; try { t = localStorage.getItem("cd-theme"); } catch (e) {}
+      if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
   <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
@@ -11,12 +18,26 @@
     <a href="#/" class="brand">cert-dispatch</a>
     <nav><a href="#/">New campaign</a> <a href="#/history">History</a></nav>
     <span class="local">local only &middot; 127.0.0.1</span>
+    <button id="themeToggle" type="button" title="Switch light/dark theme" aria-label="Switch theme">&#9790;</button>
   </header>
   <div id="toast" role="status" aria-live="polite"></div>
   <main id="view"></main>
   <script src="/js/app.js"></script>
   <script src="/js/upload.js"></script>
   <script src="/js/dashboard.js"></script>
-  <script>CD.start();</script>
+  <script>
+    (function () {
+      var b = document.getElementById("themeToggle"), root = document.documentElement;
+      function paint() { b.textContent = root.getAttribute("data-theme") === "dark" ? "☀" : "☾"; }
+      b.addEventListener("click", function () {
+        var t = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", t);
+        try { localStorage.setItem("cd-theme", t); } catch (e) {}
+        paint();
+      });
+      paint();
+    })();
+    CD.start();
+  </script>
 </body>
 </html>
