@@ -265,3 +265,5 @@ main { max-width: none; margin: 18px 0 20px; padding: 0 24px; }
 .bento { width: 100%; }
 main > .card { max-width: 1080px; margin-left: auto; margin-right: auto; } /* History page stays readable */
 @media (min-width: 1500px) { :root { --gap: 20px; --pad: 26px; } .b-dash { grid-template-rows: 170px 128px minmax(0, 1fr); } }
+
+details.more { margin-top: 12px; } details.more summary { cursor: pointer; font-weight: 900; color: var(--accent); }

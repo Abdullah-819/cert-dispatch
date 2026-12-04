@@ -8,6 +8,26 @@
     var body = el("textarea", { placeholder: "Dear {name},\n\nCongratulations! Your certificate is attached." });
     var csv = el("input", { type: "file", accept: ".csv,text/csv" });
     var certs = el("input", { type: "file", multiple: "multiple" });
+    var folder = el("input", { type: "file", webkitdirectory: "", directory: "", multiple: "multiple" });
+    var folderInfo = el("div", { class: "hint" });
+    var EXT = ["pdf", "png", "jpg", "jpeg"];
+    var folderFiles = [];
+    function usable(f) { // skip hidden/system files and anything that is not a certificate type
+      var n = f.name; var ext = n.indexOf(".") >= 0 ? n.split(".").pop().toLowerCase() : "";
+      return n.charAt(0) !== "." && EXT.indexOf(ext) >= 0;
+    }
+    folder.addEventListener("change", function () {
+      var all = [].slice.call(folder.files);
+      folderFiles = all.filter(usable);
+      var seen = {}, dup = 0, bytes = 0;
+      folderFiles.forEach(function (f) { var k = f.name.toLowerCase(); if (seen[k]) dup++; seen[k] = 1; bytes += f.size; });
+      var mb = (bytes / 1048576).toFixed(1);
+      folderInfo.className = "hint";
+      folderInfo.textContent = folderFiles.length + " certificate file(s) found (" + mb + " MB)" +
+        (all.length - folderFiles.length ? ", " + (all.length - folderFiles.length) + " other file(s) ignored" : "") +
+        (dup ? ". Warning: " + dup + " duplicate file name(s); only the first of each is used" : "") +
+        (bytes > 100 * 1048576 ? ". Warning: over the 100 MB upload limit; use fewer files or raise MAX_UPLOAD_MB" : "") + ".";
+    });
     var zip = el("input", { type: "file", accept: ".zip" });
     var msg = el("div");
     var submit = el("button", { type: "submit", text: "Upload & validate" });
@@ -32,8 +52,13 @@
       ]),
       tile("t-certs", [
         head("3", "Certificates"),
-        el("label", { text: "Certificate files" }), certs,
-        el("label", { text: "…or one ZIP" }), zip
+        el("label", { text: "Pick the whole folder of certificates" }), folder, folderInfo,
+        el("div", { class: "hint", text: "Files are matched to recipients by the file name in the CSV (case-insensitive). Subfolders are included." }),
+        el("details", { class: "more" }, [
+          el("summary", { text: "Or choose individual files / a ZIP" }),
+          el("label", { text: "Certificate files" }), certs,
+          el("label", { text: "One ZIP of certificates" }), zip
+        ])
       ]),
       tile("t-how", [
         el("span", { class: "sticker", text: "HOW IT WORKS" }),
@@ -56,12 +81,13 @@
       e.preventDefault();
       msg.className = ""; msg.textContent = "";
       if (!csv.files.length) return showErr("Choose a recipients CSV.");
-      if (!certs.files.length && !zip.files.length) return showErr("Add certificate files or a ZIP.");
+      if (!folderFiles.length && !certs.files.length && !zip.files.length) return showErr("Choose a certificates folder, files or a ZIP.");
       var fd = new FormData();
       fd.append("name", name.value.trim());
       fd.append("subject", subject.value.trim());
       fd.append("body", body.value);
       fd.append("csv", csv.files[0]);
+      folderFiles.forEach(function (f) { fd.append("certificates", f, f.name); });
       [].forEach.call(certs.files, function (f) { fd.append("certificates", f); });
       if (zip.files.length) fd.append("zip", zip.files[0]);
       submit.disabled = true; submit.textContent = "Validating…";
