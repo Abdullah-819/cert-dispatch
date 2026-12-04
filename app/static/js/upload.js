@@ -12,21 +12,48 @@
     var msg = el("div");
     var submit = el("button", { type: "submit", text: "Upload & validate" });
 
+    function sec(num, title, kids) {
+      return el("section", { class: "sec" }, [el("div", { class: "sec-h" }, [el("span", { class: "num", text: num }), el("h2", { text: title })])].concat(kids));
+    }
     var form = el("form", {}, [
-      el("label", { text: "Campaign name" }), name,
-      el("label", { text: "Email subject" }), subject,
-      el("label", { text: "Email body" }), body,
-      el("div", { class: "hint", text: "{name} is replaced with each recipient's name. Nothing else is substituted." }),
-      el("label", { text: "Recipients CSV (columns: email, certificate, name)" }), csv,
-      el("div", { class: "row" }, [
-        el("div", {}, [el("label", { text: "Certificate files" }), certs]),
-        el("div", {}, [el("label", { text: "…or one ZIP of certificates" }), zip])
+      sec("1", "The message", [
+        el("label", { text: "Campaign name" }), name,
+        el("label", { text: "Email subject" }), subject,
+        el("label", { text: "Email body" }), body,
+        el("div", { class: "hint", text: "{name} is replaced with each recipient's name. Nothing else is substituted." })
+      ]),
+      sec("2", "The recipients", [
+        el("label", { text: "Recipients CSV (columns: email, certificate, name)" }), csv
+      ]),
+      sec("3", "The certificates", [
+        el("div", { class: "row" }, [
+          el("div", {}, [el("label", { text: "Certificate files" }), certs]),
+          el("div", {}, [el("label", { text: "…or one ZIP of certificates" }), zip])
+        ])
       ]),
       msg,
       el("div", { class: "actions" }, [submit])
     ]);
-    var card = el("div", { class: "card" }, [el("h1", { text: "New campaign" }), form]);
-    root.appendChild(card);
+    var aside = el("aside", { class: "aside" }, [
+      el("div", { class: "card" }, [
+        el("span", { class: "sticker", text: "HOW IT WORKS" }),
+        el("h2", { text: "Four easy steps" }),
+        el("ol", {}, [
+          el("li", { text: "Fill in the message and upload your files." }),
+          el("li", { text: "Review the validation. Nothing is sent yet." }),
+          el("li", { text: "Enter SMTP details and test the connection." }),
+          el("li", { text: "Start and watch the live dashboard." })
+        ])
+      ]),
+      el("div", { class: "card hero" }, [
+        el("h2", { text: "Safe by design" }),
+        el("p", { class: "small", text: "Each person gets one email with their own certificate. Your SMTP password lives in memory only and is never saved. If the app crashes, uncertain rows are marked unknown, never re-sent automatically." })
+      ])
+    ]);
+    root.appendChild(el("div", { class: "layout" }, [
+      el("div", { class: "card" }, [el("h1", { text: "New campaign" }), form]),
+      aside
+    ]));
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
