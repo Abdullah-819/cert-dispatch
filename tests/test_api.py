@@ -362,3 +362,64 @@ def test_retry_only_touches_failed_unless_unknown_requested(client, fake_smtp):
         client.post(f"/api/campaigns/{cid}/retry", params={"statuses": "bogus"}).status_code == 400
     )
     assert client.post("/api/campaigns/nope/retry").status_code == 404
+
+
+# ------------------------------------------------------------------ extra (typed) recipients
+
+
+def test_extra_recipients_appended_to_csv_and_validated(client):
+    extra = (
+        "zed@example.com, ayesha.pdf, Zed\n"
+        "bad-email,bilal.pdf,Bad\n"
+        "ayesha@example.com,bilal.pdf,Dup\n"
+    )
+    r = create(client, extra_recipients=extra)
+    assert r.status_code == 201, r.text
+    cid = r.json()["campaign_id"]
+    rows = client.get(f"/api/campaigns/{cid}/recipients?q=zed").json()["items"]
+    assert [(x["email"], x["status"], x["certificate_file"]) for x in rows] == [
+        ("zed@example.com", "pending", "ayesha.pdf")
+    ]
+    reasons = r.json()["summary"]["reasons"]
+    assert reasons["bad_email"] == 2  # the CSV's bad row + the typed one
+    assert reasons["duplicate"] == 2  # CSV's duplicate + typed duplicate of ayesha@
+    assert r.json()["summary"]["total"] == 10  # 7 CSV rows + 3 typed
+
+
+def test_extra_recipients_without_any_csv(client):
+    files = [("certificates", ("a.pdf", b"%PDF-1", "application/pdf"))]
+    r = client.post(
+        "/api/campaigns",
+        data={
+            "name": "N",
+            "subject": "S",
+            "body": "Hi {name}",
+            "extra_recipients": "one@example.com,a.pdf,One\ntwo@example.com,a.pdf\n",
+        },
+        files=files,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["summary"]["ready"] == 2 and r.json()["summary"]["total"] == 2
+
+
+def test_no_csv_and_no_extra_is_rejected(client):
+    r = client.post("/api/campaigns", data={"name": "N", "subject": "S", "body": "b"})
+    assert r.status_code == 400
+
+
+def test_extra_line_with_too_many_fields_rejected(client):
+    r = create(client, extra_recipients="a@example.com,a.pdf,Name,oops\n")
+    assert r.status_code == 400 and "too many fields" in r.json()["detail"]
+
+
+def test_extra_respects_csv_column_order(client):
+    csv_text = "name,certificate,email\nAyesha,ayesha.pdf,ayesha@example.com\n"
+    r = create(client, csv_text=csv_text, extra_recipients="new@example.com,bilal.pdf,Newbie")
+    assert r.status_code == 201, r.text
+    cid = r.json()["campaign_id"]
+    row = client.get(f"/api/campaigns/{cid}/recipients?q=new@").json()["items"][0]
+    assert (row["email"], row["name"], row["certificate_file"]) == (
+        "new@example.com",
+        "Newbie",
+        "bilal.pdf",
+    )
