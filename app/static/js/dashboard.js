@@ -29,13 +29,12 @@
       if (window.confirm("Unknown means the message MAY already have been delivered. Check your Sent folder first. Re-send these anyway?")) retry("unknown");
     } });
     var exportLink = el("a", { class: "btn secondary", text: "Export issues (CSV)", href: "/api/campaigns/" + id + "/export?status=invalid,failed,unknown" });
-    var resumeBox = el("div");
+    var resumeBox = el("div", { class: "rbox" });
 
-    var head = el("div", { class: "card" }, [
-      el("div", { class: "row" }, [title, el("div", {}, [stateBadge, " ", live])]),
-      errBox, counters, el("div", { class: "bar" }, bar), pct,
-      el("div", { class: "actions" }, [pauseBtn, resumeBtn, retryBtn, retryUnk, exportLink]),
-      resumeBox
+    var headTile = el("div", { class: "card tile t-title" }, [title, el("div", {}, [stateBadge, " ", live]), errBox]);
+    var progTile = el("div", { class: "card tile t-prog" }, [
+      el("div", { class: "bar" }, bar), pct,
+      el("div", { class: "actions" }, [pauseBtn, resumeBtn, retryBtn, retryUnk, exportLink])
     ]);
 
     var statusSel = el("select", {}, ["", "pending", "sending", "sent", "failed", "unknown", "invalid"].map(function (s) {
@@ -46,17 +45,17 @@
     var info = el("span");
     var prev = el("button", { class: "secondary", text: "Prev", onclick: function () { offset = Math.max(0, offset - PAGE); load(); } });
     var next = el("button", { class: "secondary", text: "Next", onclick: function () { offset += PAGE; load(); } });
-    var tableCard = el("div", { class: "card" }, [
+    var tableCard = el("div", { class: "card tile t-table" }, [
       el("h2", { text: "Recipients" }),
       el("div", { class: "toolbar" }, [statusSel, search]),
-      el("table", {}, [
+      el("div", { class: "scroll" }, el("table", {}, [
         el("thead", {}, el("tr", {}, ["#", "Email", "Name", "Certificate", "Status", "Detail"].map(function (h) { return el("th", { text: h }); }))),
         tbody
-      ]),
+      ])),
       el("div", { class: "pager" }, [prev, next, info])
     ]);
-    root.appendChild(head);
-    root.appendChild(tableCard);
+    // counters are direct grid children (CSS display:contents) so each is its own bento tile
+    root.appendChild(el("div", { class: "bento b-dash" }, [headTile, progTile, counters, tableCard, resumeBox]));
 
     statusSel.addEventListener("change", function () { filter = statusSel.value; offset = 0; load(); });
     var searchTimer = null;
@@ -158,11 +157,12 @@
           applyState(c.state, c.last_error);
         }).catch(function (e) { out.className = "msg err"; out.textContent = e.message; go.disabled = false; });
       });
-      resumeBox.appendChild(el("div", {}, [
+      var cancel = el("button", { class: "secondary", text: "Cancel", onclick: function () { resumeBox.textContent = ""; } });
+      resumeBox.appendChild(el("div", { class: "modal-back" }, el("div", { class: "card modal" }, [
         el("h2", { text: "SMTP settings to resume" }),
         el("p", { class: "small", text: "Passwords are never stored, so enter them again." }),
-        smtp.root, out, el("div", { class: "actions" }, [go])
-      ]));
+        smtp.root, out, el("div", { class: "actions" }, [go, cancel])
+      ])));
     }
 
     CD.api("GET", "/campaigns/" + id).then(function (c) {
