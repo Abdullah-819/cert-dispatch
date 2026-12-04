@@ -241,3 +241,19 @@ ul.plain { margin: 8px 0 0; padding-left: 22px; }
   .b-dash > .counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--gap); }
   .b-dash .t-table .scroll { max-height: 420px; }
 }
+
+/* ===== readability: more prominent headers and labels ===== */
+:root { --ink: #1a0f38; --muted: #5a4a7a; }
+[data-theme="dark"] { --ink: #ffffff; --muted: #d3c4f2; }
+h1, .bento h1 { font-size: 30px; font-weight: 900; color: var(--ink); }
+h2, .bento h2 { font-size: 21px; font-weight: 900; color: var(--ink); }
+.bento .sec-h h2 { font-size: 22px; }
+label, .bento label { font-size: 14px; font-weight: 900; color: var(--ink); letter-spacing: .01em; }
+.hint, .small, .bento .hint { font-size: 13px; color: var(--muted); }
+th { font-size: 13px; font-weight: 900; color: var(--ink); letter-spacing: .08em; }
+.counter span { font-size: 13px; font-weight: 900; color: var(--ink); opacity: .8; }
+.counter b, .bento .counter b { font-size: 36px; }
+.num, .bento .num { width: 38px; height: 38px; font-size: 18px; }
+nav a { font-size: 15px; }
+.bento .t-how li { font-size: 14px; color: var(--ink); }
+.sticker { font-size: 13px; }
