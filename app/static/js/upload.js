@@ -12,48 +12,45 @@
     var msg = el("div");
     var submit = el("button", { type: "submit", text: "Upload & validate" });
 
-    function sec(num, title, kids) {
-      return el("section", { class: "sec" }, [el("div", { class: "sec-h" }, [el("span", { class: "num", text: num }), el("h2", { text: title })])].concat(kids));
-    }
-    var form = el("form", {}, [
-      sec("1", "The message", [
-        el("label", { text: "Campaign name" }), name,
-        el("label", { text: "Email subject" }), subject,
+    function tile(cls, kids) { return el("section", { class: "card tile " + cls }, kids); }
+    function head(num, title) { return el("div", { class: "sec-h" }, [el("span", { class: "num", text: num }), el("h2", { text: title })]); }
+    // The form itself is the bento grid; every tile is a direct grid child.
+    var form = el("form", { class: "bento b-upload" }, [
+      tile("t-msg", [
+        head("1", "The message"),
+        el("div", { class: "row" }, [
+          el("div", {}, [el("label", { text: "Campaign name" }), name]),
+          el("div", {}, [el("label", { text: "Email subject" }), subject])
+        ]),
         el("label", { text: "Email body" }), body,
         el("div", { class: "hint", text: "{name} is replaced with each recipient's name. Nothing else is substituted." })
       ]),
-      sec("2", "The recipients", [
-        el("label", { text: "Recipients CSV (columns: email, certificate, name)" }), csv
+      tile("t-csv", [
+        head("2", "Recipients"),
+        el("label", { text: "CSV with columns: email, certificate, name" }), csv,
+        el("div", { class: "hint", text: "One row per person. Invalid rows are skipped and reported." })
       ]),
-      sec("3", "The certificates", [
-        el("div", { class: "row" }, [
-          el("div", {}, [el("label", { text: "Certificate files" }), certs]),
-          el("div", {}, [el("label", { text: "…or one ZIP of certificates" }), zip])
-        ])
+      tile("t-certs", [
+        head("3", "Certificates"),
+        el("label", { text: "Certificate files" }), certs,
+        el("label", { text: "…or one ZIP" }), zip
       ]),
-      msg,
-      el("div", { class: "actions" }, [submit])
-    ]);
-    var aside = el("aside", { class: "aside" }, [
-      el("div", { class: "card" }, [
+      tile("t-how", [
         el("span", { class: "sticker", text: "HOW IT WORKS" }),
-        el("h2", { text: "Four easy steps" }),
         el("ol", {}, [
-          el("li", { text: "Fill in the message and upload your files." }),
-          el("li", { text: "Review the validation. Nothing is sent yet." }),
-          el("li", { text: "Enter SMTP details and test the connection." }),
-          el("li", { text: "Start and watch the live dashboard." })
+          el("li", { text: "Fill in message and files." }),
+          el("li", { text: "Review validation. Nothing is sent yet." }),
+          el("li", { text: "Enter SMTP and test it." }),
+          el("li", { text: "Start and watch live." })
         ])
       ]),
-      el("div", { class: "card hero" }, [
+      tile("t-safe hero", [
         el("h2", { text: "Safe by design" }),
-        el("p", { class: "small", text: "Each person gets one email with their own certificate. Your SMTP password lives in memory only and is never saved. If the app crashes, uncertain rows are marked unknown, never re-sent automatically." })
-      ])
+        el("p", { class: "small", text: "One email per person with their own certificate. Your SMTP password stays in memory and is never saved. After a crash, uncertain rows become unknown and are never re-sent automatically." })
+      ]),
+      tile("t-go", [msg, el("div", { class: "actions" }, [submit]), el("div", { class: "small", text: "Validation only. Nothing is sent in this step." })])
     ]);
-    root.appendChild(el("div", { class: "layout" }, [
-      el("div", { class: "card" }, [el("h1", { text: "New campaign" }), form]),
-      aside
-    ]));
+    root.appendChild(form);
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -81,7 +78,7 @@
       var s = res.summary;
       root.textContent = "";
       var reasons = Object.keys(s.reasons || {}).map(function (k) { return el("li", { text: s.reasons[k] + " × " + k }); });
-      var summary = el("div", { class: "card" }, [
+      var summary = el("div", { class: "card tile t-sum" }, [
         el("h1", { text: "Validation result" }),
         el("div", { class: "counters" }, [
           counter("Total rows", s.total, ""), counter("Ready to send", s.ready, "sent"), counter("Invalid (skipped)", s.invalid, "invalid")
@@ -90,7 +87,8 @@
         s.invalid ? el("p", {}, [el("a", { class: "small", href: "/api/campaigns/" + res.campaign_id + "/export?status=invalid", text: "Download invalid rows (CSV)" })]) : null,
         s.warnings ? el("div", { class: "msg warn", text: s.warnings + " certificate file(s) are shared by several recipients. Check this is intended." }) : null
       ]);
-      root.appendChild(summary);
+      var step2 = el("div", { class: "bento b-step2" }, [summary]);
+      root.appendChild(step2);
       if (!s.ready) {
         summary.appendChild(el("div", { class: "msg err", text: "No valid recipients. Fix the CSV and start a new campaign." }));
         return;
@@ -123,7 +121,7 @@
           out.className = "msg err"; out.textContent = e.message; start.disabled = test.disabled = false;
         });
       });
-      root.appendChild(el("div", { class: "card" }, [
+      step2.appendChild(el("div", { class: "card tile t-smtp" }, [
         el("h1", { text: "SMTP settings" }), smtp.root, out,
         el("div", { class: "actions" }, [test, start]),
         el("p", { class: "small", text: "\"Sent\" means the SMTP server accepted the message, not that it reached the inbox." })
