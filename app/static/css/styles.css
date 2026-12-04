@@ -267,3 +267,22 @@ main > .card { max-width: 1080px; margin-left: auto; margin-right: auto; } /* Hi
 @media (min-width: 1500px) { :root { --gap: 20px; --pad: 26px; } .b-dash { grid-template-rows: 170px 128px minmax(0, 1fr); } }
 
 details.more { margin-top: 12px; } details.more summary { cursor: pointer; font-weight: 900; color: var(--accent); }
+
+/* extra recipients: give the recipients tile more room, shrink the certificates tile's row share */
+.b-upload .t-csv   { grid-row: 1 / 4; }
+.b-upload .t-certs { grid-row: 4 / 7; }
+.b-upload .t-go    { grid-column: 9 / 13; }
+.b-upload .t-safe  { grid-column: 5 / 8; }
+.b-upload .t-msg   { grid-column: 1 / 8; }
+.b-upload .t-how   { grid-column: 1 / 5; }
+.b-upload textarea.extra { flex: 1; min-height: 70px; }
+
+/* final upload grid (no overlaps): left = message / how / safe; right = recipients / certificates / go */
+.b-upload .t-msg   { grid-column: 1 / 8;  grid-row: 1 / 5; }
+.b-upload .t-how   { grid-column: 1 / 5;  grid-row: 5 / 7; }
+.b-upload .t-safe  { grid-column: 5 / 8;  grid-row: 5 / 7; }
+.b-upload .t-csv   { grid-column: 8 / 13; grid-row: 1 / 4; }
+.b-upload .t-certs { grid-column: 8 / 13; grid-row: 4 / 6; }
+.b-upload .t-go    { grid-column: 8 / 13; grid-row: 6 / 7; flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
+.b-upload .t-go .small { display: none; }
+.b-upload .t-go .actions { margin: 0; }

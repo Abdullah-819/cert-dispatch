@@ -23,7 +23,7 @@ from app.services.certificates import (
     remove_store,
     save_uploads,
 )
-from app.services.csv_parser import CsvError, parse_csv
+from app.services.csv_parser import CsvError, merge_extra_rows, parse_csv
 from app.services.mailer import test_connection
 from app.services.sender import CampaignWorker, WorkerAlreadyRunning, WorkerRegistry
 from app.services.stats import campaign_counts
@@ -80,7 +80,8 @@ def create_campaign(
     name: str = Form(..., max_length=200),
     subject: str = Form(..., max_length=998),
     body: str = Form(...),
-    csv_file: UploadFile = File(..., alias="csv"),
+    csv_file: UploadFile | None = File(default=None, alias="csv"),
+    extra_recipients: str = Form(default=""),
     certificates: list[UploadFile] = File(default=[]),
     zip_file: UploadFile | None = File(default=None, alias="zip"),
     delay_seconds: float | None = Form(default=None, ge=0, le=3600),
@@ -95,8 +96,10 @@ def create_campaign(
             raise HTTPException(422, msg)
 
     budget = settings.max_upload_bytes
-    csv_data = _read_upload(csv_file, budget)
-    budget -= len(csv_data)
+    csv_data: bytes | None = None
+    if csv_file is not None and csv_file.filename:
+        csv_data = _read_upload(csv_file, budget)
+        budget -= len(csv_data)
     uploads: list[tuple[str, bytes]] = []
     for upload in [*certificates, *([zip_file] if zip_file else [])]:
         if not upload.filename:
@@ -106,7 +109,7 @@ def create_campaign(
         uploads.append((upload.filename, data))
 
     try:
-        rows = parse_csv(csv_data)
+        rows = parse_csv(merge_extra_rows(csv_data, extra_recipients))
     except CsvError as exc:
         raise HTTPException(400, str(exc)) from exc
     if not rows:

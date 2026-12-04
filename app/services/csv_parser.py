@@ -95,3 +95,57 @@ def parse_csv(data: bytes) -> list[ParsedRow]:
             row.name = default_name(row.email)
         rows.append(row)
     return rows
+
+
+EXTRA_COLUMNS = ("email", "certificate", "name")
+MAX_EXTRA_CHARS = 100_000
+
+
+def merge_extra_rows(data: bytes | None, extra_text: str) -> bytes:
+    """Append hand-typed recipients (one `email, certificate, name` per line) to the uploaded
+    CSV, or build a CSV from them alone. The result goes through the normal parse_csv, so
+    extra rows get exactly the same validation as uploaded ones."""
+    if len(extra_text) > MAX_EXTRA_CHARS:
+        raise CsvError("extra recipients text is too large")
+    extra: list[list[str]] = []
+    for raw in csv.reader(io.StringIO(extra_text, newline="")):
+        if not any(c.strip() for c in raw):
+            continue
+        if len(raw) > len(EXTRA_COLUMNS):
+            raise CsvError(
+                f"extra recipient '{raw[0].strip()}' has too many fields; "
+                "use: email, certificate, name"
+            )
+        extra.append([c.strip() for c in raw] + [""] * (len(EXTRA_COLUMNS) - len(raw)))
+    if not extra:
+        if data is None:
+            raise CsvError("no recipients: upload a CSV or add extra recipients")
+        return data
+
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    if data is None:
+        writer.writerow(EXTRA_COLUMNS)
+        writer.writerows(extra)
+        return out.getvalue().encode()
+
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise CsvError("CSV must be UTF-8 encoded") from exc
+    header = None
+    for raw in csv.reader(io.StringIO(text, newline="")):
+        if any(c.strip() for c in raw):
+            header = [c.strip().lower() for c in raw]
+            break
+    if header is None or any(c not in header for c in REQUIRED):
+        return data  # let parse_csv report the real problem
+    for email, certificate, name in extra:
+        line = [""] * len(header)
+        for col, value in zip(EXTRA_COLUMNS, (email, certificate, name), strict=True):
+            if col in header:
+                line[header.index(col)] = value
+        writer.writerow(line)
+    if not text.endswith(("\n", "\r")):
+        text += "\n"
+    return (text + out.getvalue()).encode()

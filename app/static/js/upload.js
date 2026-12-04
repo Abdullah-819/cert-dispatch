@@ -6,6 +6,7 @@
     var name = el("input", { placeholder: "e.g. Workshop June 2026", maxlength: 200 });
     var subject = el("input", { placeholder: "Your certificate", maxlength: 998 });
     var body = el("textarea", { placeholder: "Dear {name},\n\nCongratulations! Your certificate is attached." });
+    var extra = el("textarea", { class: "extra", rows: 3, placeholder: "sara@example.com, sara.pdf, Sara Ali" + String.fromCharCode(10) + "omar@example.com, omar.pdf, Omar" });
     var csv = el("input", { type: "file", accept: ".csv,text/csv" });
     var certs = el("input", { type: "file", multiple: "multiple" });
     var folder = el("input", { type: "file", webkitdirectory: "", directory: "", multiple: "multiple" });
@@ -47,8 +48,9 @@
       ]),
       tile("t-csv", [
         head("2", "Recipients"),
-        el("label", { text: "CSV with columns: email, certificate, name" }), csv,
-        el("div", { class: "hint", text: "One row per person. Invalid rows are skipped and reported." })
+        el("label", { text: "CSV with columns: email, certificate, name (optional if you add people below)" }), csv,
+        el("label", { text: "Add more recipients by hand (optional)" }), extra,
+        el("div", { class: "hint", text: "One per line: email, certificate file name, name. Example: sara@example.com, sara.pdf, Sara Ali. Checked exactly like CSV rows." })
       ]),
       tile("t-certs", [
         head("3", "Certificates"),
@@ -80,13 +82,14 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       msg.className = ""; msg.textContent = "";
-      if (!csv.files.length) return showErr("Choose a recipients CSV.");
+      if (!csv.files.length && !extra.value.trim()) return showErr("Choose a recipients CSV or add recipients by hand.");
       if (!folderFiles.length && !certs.files.length && !zip.files.length) return showErr("Choose a certificates folder, files or a ZIP.");
       var fd = new FormData();
       fd.append("name", name.value.trim());
       fd.append("subject", subject.value.trim());
       fd.append("body", body.value);
-      fd.append("csv", csv.files[0]);
+      if (csv.files.length) fd.append("csv", csv.files[0]);
+      fd.append("extra_recipients", extra.value);
       folderFiles.forEach(function (f) { fd.append("certificates", f, f.name); });
       [].forEach.call(certs.files, function (f) { fd.append("certificates", f); });
       if (zip.files.length) fd.append("zip", zip.files[0]);
